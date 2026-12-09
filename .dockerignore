@@ -1,0 +1,15 @@
+.git
+.github
+.gitlab-ci.yml
+.woodpecker
+.drone.yml
+docs
+contrib
+node_modules
+package.json
+package-lock.json
+mkdocs.yml
+*.md
+Containerfile
+Dockerfile
+.dockerignore
