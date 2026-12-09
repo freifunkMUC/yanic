@@ -27,6 +27,9 @@ Take a look into the Documentation (see above) or for Quick Overview in [INSTALL
 
 If you like Docker you may want to take a look [here](https://github.com/christf/docker-yanic).
 
+A container image for running Yanic in Docker is published to `ghcr.io/freifunkmuc/yanic` (built from the [Dockerfile](Dockerfile), runs as UID 65532, default command `serve --config /etc/yanic/yanic.conf`).
+Tags: `main`, `sha-<commit>` and, for a git tag `vX.Y.Z+suffix`, `X.Y.Z-suffix` (`+` is not allowed in image tags).
+
 ## Configuration
 Read comments in [config_example.toml](config_example.toml) for more information.
 
