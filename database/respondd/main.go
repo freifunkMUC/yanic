@@ -4,7 +4,7 @@ package respondd
  * This database type is for injecting into another yanic instance.
  */
 import (
-	"bufio"
+	"bytes"
 	"compress/flate"
 	"encoding/json"
 	"log/slog"
@@ -15,6 +15,9 @@ import (
 	"codeberg.org/FreifunkBremen/yanic/lib/log"
 	"codeberg.org/FreifunkBremen/yanic/runtime"
 )
+
+// same limit as respond.MaxDataGramSize (not imported: import cycle in tests)
+const maxDatagramSize = 8192
 
 type Connection struct {
 	database.Connection
@@ -51,21 +54,7 @@ func Connect(configuration map[string]interface{}) (database.Connection, error) 
 }
 
 func (conn *Connection) InsertNode(node *runtime.Node) {
-	res := forwardData(node)
-
-	writer := bufio.NewWriterSize(conn.conn, 8192)
-
-	flater, err := flate.NewWriter(writer, flate.BestCompression)
-	if err != nil {
-		logger.Error("could not create flater", log.AttrError(err))
-		return
-	}
-	defer func() {
-		if err := flater.Close(); err != nil {
-			logger.Error("could not close flater", log.AttrError(err))
-		}
-	}()
-	err = json.NewEncoder(flater).Encode(res)
+	raw, err := encodeNode(forwardData(node))
 	if err != nil {
 		nodeid := "unknown"
 		if node.Nodeinfo != nil && node.Nodeinfo.NodeID != "" {
@@ -74,14 +63,31 @@ func (conn *Connection) InsertNode(node *runtime.Node) {
 		logger.Error("could not encode node", log.AttrError(err), "node_id", nodeid)
 		return
 	}
-	err = flater.Flush()
-	if err != nil {
-		logger.Error("could not compress", log.AttrError(err))
+	if len(raw) > maxDatagramSize {
+		logger.Error("node does not fit into one datagram", "size", len(raw))
+		return
 	}
-	err = writer.Flush()
-	if err != nil {
+	// one write is one datagram
+	if _, err = conn.conn.Write(raw); err != nil {
 		logger.Error("could not send", log.AttrError(err))
 	}
+}
+
+// encodeNode returns the deflated JSON including the final deflate block.
+func encodeNode(res interface{}) ([]byte, error) {
+	buf := new(bytes.Buffer)
+	flater, err := flate.NewWriter(buf, flate.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	if err = json.NewEncoder(flater).Encode(res); err != nil {
+		return nil, err
+	}
+	// Close, not Flush: only Close writes the final block
+	if err = flater.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func (conn *Connection) InsertLink(link *runtime.Link, time time.Time) {
