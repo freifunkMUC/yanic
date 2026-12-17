@@ -41,17 +41,13 @@ func NewRespone(res *data.ResponseData, addr *net.UDPAddr) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err := flater.Close(); err != nil {
-			slog.Error("failed to close compression", log.AttrError(err))
-		}
-	}()
 
 	if err = json.NewEncoder(flater).Encode(res); err != nil {
 		return nil, err
 	}
 
-	err = flater.Flush()
+	// Close, not Flush: only Close writes the final block
+	err = flater.Close()
 
 	return &Response{
 		Raw:     buf.Bytes(),
@@ -63,7 +59,8 @@ func (res *Response) parse(customFields []CustomFieldConfig, metrics *metricsExt
 	// Deflate
 	deflater := flate.NewReader(bytes.NewReader(res.Raw))
 	defer func() {
-		if err := deflater.Close(); err != nil {
+		// a missing final block is fine, truncated JSON fails at Unmarshal
+		if err := deflater.Close(); err != nil && err != io.ErrUnexpectedEOF {
 			slog.Error("failed to close uncompression", log.AttrError(err))
 		}
 	}()
